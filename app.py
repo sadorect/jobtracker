@@ -556,7 +556,7 @@ with col_save:
 with col_export:
     st.download_button(
         "⬇️ Export CSV",
-        data=_all_df.to_csv(index=False).encode("utf-8"),
+        data=_all_df.drop(columns="advert_text").to_csv(index=False).encode("utf-8"),
         file_name=f"job_tracker_{today.isoformat()}.csv",
         help="Full export, including archived roles.",
         mime="text/csv",

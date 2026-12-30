@@ -116,6 +116,8 @@ def test_page_reads_checks_and_saves(env, page):  # noqa: F811
     _button(at, "💾 Save role").click().run()
     assert not at.exception
     assert any("Added **Web Developer**" in s.value for s in at.success)
+    advert = conn.execute("SELECT advert_text FROM jobs WHERE id = 2").fetchone()[0]
+    assert advert.startswith("Web developer wanted.")
     assert conn.execute("SELECT company FROM jobs WHERE id = 2").fetchone()[0] == "Acme Ltd"
     assert add_role.pending(conn) is None
 

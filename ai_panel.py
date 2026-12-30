@@ -17,6 +17,7 @@ import config
 import cover_letter
 import cv_upload
 import db
+import prep_run
 
 _PREFS = "search_prefs.json"
 _STAGES = {
@@ -84,6 +85,23 @@ def render(df: pd.DataFrame) -> None:
         _find_roles()
     with tabs[3]:
         _results()
+
+
+def profile_notice(key: str) -> None:
+    """Shown while there is no saved profile: without one a CV has no name or contact line."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM ai_jobs WHERE profile = 'cv_extract' AND status = 'succeeded' "
+            "AND applied_at IS NULL ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    st.warning(
+        "Your profile isn't saved yet, so a CV made now would have no name or contact details."
+        + ("" if row else " Use **Build my profile from this CV** in the first tab.")
+    )
+    if row and st.button("✅ Save the profile Claude read from my CV", key=f"ai_prof_{key}"):
+        with db.connect() as conn:
+            cj.apply(conn, row["id"])
+        _refresh_app()
 
 
 def queue_button(queued: pd.DataFrame) -> None:
@@ -248,7 +266,7 @@ def _role_tools(df: pd.DataFrame) -> None:
         st.info("Upload your CV (first tab) so Claude has something true to work from.")
         return
     if source == "cv":
-        st.caption("Using your uploaded CV's text. Build a profile from it for steadier results.")
+        profile_notice("tools")
     if df.empty:
         st.caption("Add a role first.")
         return
@@ -258,17 +276,23 @@ def _role_tools(df: pd.DataFrame) -> None:
     if cj.text(row.get("link")):
         st.caption(f"[Open the advert]({cj.text(row.get('link'))})")
     advert = st.text_area(
-        "Advert text (optional)",
+        "Advert text (optional, remembered for this role)",
+        cj.text(row.get("advert_text")),
         height=120,
         key=f"ai_advert_{row['id']}",
         help="Paste the job description if the board blocks automated reading (LinkedIn often "
         "does). Otherwise Claude reads the link.",
     )
-    role = cj.role_input(row, advert)
+    role = cj.role_input({**row, "advert_text": advert})
     base = {"candidate": candidate, "role": role}
     rid = int(row["id"])
     if not advert.strip() and not role["link"]:
         st.warning("This role has no link: paste the advert text so Claude knows what it's about.")
+
+    if advert.strip() != cj.text(row.get("advert_text")):
+        with db.connect() as conn:
+            db.update_job(conn, rid, {"advert_text": advert.strip() or None})
+        st.cache_data.clear()
 
     c1, c2, c3, c4 = st.columns(4)
     if c1.button(
@@ -304,22 +328,20 @@ def _role_tools(df: pd.DataFrame) -> None:
         "🎤 Interview prep",
         width="stretch",
         key="ai_iv",
-        help="Employer research, likely questions with answer outlines. ~3-8 min.",
+        help="Likely and scenario questions with written answers, on the Interview Prep page.",
     ):
-        with db.connect() as conn:
-            iv_candidate, _, n_dropped = cj.with_story_bank(conn, base["candidate"])
-        if n_dropped:
-            st.warning(f"{n_dropped} stor(ies) left out: the profile would be too large to send.")
-        _submit(
-            "interview_prep",
-            {
-                **base,
-                "candidate": iv_candidate,
-                "interview_format": st.session_state.get("ai_iv_format", ""),
-                "interviewers": _lines(st.session_state.get("ai_iv_people", ""))[:6],
-            },
-            rid,
-        )
+        try:
+            with db.connect() as conn:
+                prep_run.request_prep(
+                    conn,
+                    rid,
+                    st.session_state.get("ai_iv_format", ""),
+                    _lines(st.session_state.get("ai_iv_people", "")),
+                )
+        except (cj.ClaudeWebError, ValueError) as exc:
+            st.error(str(exc))
+        else:
+            st.success("Requested. Questions and answers appear on the **Interview Prep** page.")
 
     with st.expander("Options: cover letter and interview"):
         o1, o2 = st.columns(2)
@@ -569,13 +591,13 @@ def _detail(item: dict | None) -> None:
             for gap in r.get("gaps") or []:
                 st.warning(f"Not claimed: {gap}")
             st.info(r.get("honesty_check", ""))
-            _file_download(item, config.CV_DIR)
+            file_download(item, config.CV_DIR)
         elif kind == "cover_letter":
             st.markdown(f"**{r.get('subject', '')}**")
             st.text(cover_letter.letter_text(r))
             for fact in r.get("employer_facts_used") or []:
                 st.caption(f"• {fact.get('claim')} — {fact.get('source_url')}")
-            _file_download(item, config.COVER_LETTER_DIR)
+            file_download(item, config.COVER_LETTER_DIR)
         elif kind == "interview_prep":
             md = _interview_markdown(r)
             st.markdown(md)
@@ -611,7 +633,7 @@ def _detail(item: dict | None) -> None:
     st.caption(f"Cost ≈ ${item['cost_usd'] or 0:.3f} · requested {item['created_at']} UTC")
 
 
-def _file_download(item: dict, folder: Path) -> None:
+def file_download(item: dict, folder: Path, key: str = "ai") -> None:
     name = (item.get("applied_note") or "").removeprefix("saved ").strip()
     path = Path(folder) / name if name else None
     if path and path.is_file():
@@ -620,7 +642,7 @@ def _file_download(item: dict, folder: Path) -> None:
             path.read_bytes(),
             file_name=path.name,
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            key=f"ai_dl_{item['id']}",
+            key=f"{key}_dl_{item['id']}",
         )
     elif not item["applied_at"]:
         _apply_button(item, "Save the .docx")

@@ -35,7 +35,7 @@ FIELDS = [
 # CSV/xlsx importers, so they are kept out of the importable FIELDS above.
 APP_COLUMNS = (
     "contact_email", "contact_source", "follow_up", "follow_up_status",
-    "follow_up_draft", "archived",
+    "follow_up_draft", "archived", "advert_text",
 )
 
 # Canonical pipeline statuses. "etc." in the brief — kept open via free text in
@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     follow_up_status TEXT,                     -- '', 'Draft ready', 'Sent <date>', or a note
     follow_up_draft TEXT,                      -- link to the Gmail draft (user reviews & sends)
     archived      INTEGER NOT NULL DEFAULT 0,  -- 1 = 'Ended'/closed -> Archive
+    advert_text   TEXT,                       -- advert as pasted, reused for CVs, letters, prep
     source_job_id TEXT,                       -- numeric job-id parsed from the link, for dedupe
     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
@@ -202,6 +203,7 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         ("follow_up_status", "TEXT"),
         ("follow_up_draft", "TEXT"),
         ("archived", "INTEGER NOT NULL DEFAULT 0"),
+        ("advert_text", "TEXT"),
     ):
         if column not in existing:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {ddl}")

@@ -1,8 +1,8 @@
 """Interview prep page: questions, notes and rounds for one role (ADR-013).
 
-All data logic lives in prep.py. This page only draws it and saves your edits.
-Works fully offline; the "Import" banner appears only when the Claude server has
-already returned an interview prep result for the role.
+Data logic lives in prep.py, and asking Claude for questions and answers in
+prep_run.py. This page only draws them and saves your edits. Without the Claude
+server it still works for questions and answers you write yourself.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import streamlit as st
 import claude_jobs as cj
 import db
 import prep
+import prep_run
 
 st.set_page_config(page_title="Interview prep", page_icon="🎤", layout="wide")
 db.init_db()  # idempotent; this page can be opened before the main one
@@ -63,9 +64,20 @@ role = _selected_role(roles)
 rid = role["id"]
 st.query_params["role"] = str(rid)
 
+if cj.enabled():
+    try:
+        with db.connect() as conn:
+            if prep_run.active(conn, rid):
+                cj.sync(conn)
+            prep_run.settle(conn, rid)
+    except (cj.ClaudeWebError, ValueError) as exc:
+        st.warning(str(exc))
+
 with db.connect() as conn:
+    running = prep_run.active(conn, rid)
+    failure = prep_run.last_failure(conn, rid)
+    todo = prep_run.unanswered(conn, rid)
     ready, total = prep.readiness(conn, rid)
-    ai_results = prep.ai_prep_results(conn, rid)
     questions = prep.list_questions(conn, rid)
     notes = prep.get_notes(conn, rid)
     rounds = prep.list_rounds(conn, rid)
@@ -82,53 +94,118 @@ if full_role.get("link"):
     cv = full_role.get("cv_version") or "none yet"
     st.caption(f"[Job posting]({full_role['link']}) · CV: {cv}")
 
-if ai_results:
-    with st.container(border=True):
-        st.markdown("**The Claude server has interview prep for this role.**")
-        choice = st.selectbox(
-            "Result", ai_results, format_func=lambda r: f"#{r['id']} · {r['created_at']}",
-            key="prep_ai_choice",
+
+
+@st.fragment(run_every="4s")
+def _progress() -> None:
+    """Follow running jobs; redraw the page when the questions arrive and at the end."""
+    try:
+        with db.connect() as conn:
+            cj.sync(conn)
+            prep_run.settle(conn, rid)
+            now = prep_run.active(conn, rid)
+    except (cj.ClaudeWebError, ValueError) as exc:
+        st.warning(str(exc))
+        return
+    if not now or ("interview_prep" in running and "interview_prep" not in now):
+        st.rerun(scope="app")
+    if "interview_prep" in now:
+        st.info("⏳ Claude is working out what they are likely to ask. This takes a few minutes.")
+    else:
+        st.info(
+            f"⏳ Claude is writing answers: {now['answer_draft']} to go. They fill in below when "
+            "all are done, so wait before typing in an empty answer."
         )
-        st.caption("Import copies it into editable rows. It never overwrites your own text.")
-        if st.button("Import into this role", key="prep_import"):
-            try:
-                with db.connect() as conn:
-                    result = prep.import_ai_prep(conn, choice["id"])
-            except ValueError as exc:
-                st.error(str(exc))
-            else:
-                _toast(
-                    f"Imported {result['questions_added']} question(s); "
-                    f"{result['questions_skipped']} already there; "
-                    f"{result['notes_filled']} notes field(s) filled."
-                )
-                st.rerun()
+
+
+def _ask_claude(has_questions: bool) -> None:
+    if not has_questions:
+        st.markdown("#### Get ready for this interview")
+        st.write(
+            "Claude reads the advert, looks up the employer, and gives you the questions you're "
+            "likely to face, including \"what would you do if…\" scenarios for this job. Each "
+            "comes with a written answer based on your CV, for you to check and put in your words."
+        )
+    if not full_role.get("advert_text"):
+        st.caption(
+            "Paste the advert if the link is from Indeed or LinkedIn, because Claude usually "
+            "can't open those."
+        )
+    with st.form("prep_ask"):
+        advert = ""
+        if not full_role.get("advert_text"):
+            advert = st.text_area("Advert text", height=120)
+        a, b = st.columns(2)
+        fmt = a.text_input("Interview format (if known)", placeholder="30-min video call")
+        people = b.text_input("Interviewers (if known, separated by commas)")
+        label = "🎤 Get more questions" if has_questions else "🎤 Prepare me for this interview"
+        go = st.form_submit_button(label, type="primary")
+    if not go:
+        return
+    if not (advert.strip() or full_role.get("advert_text") or full_role.get("link")):
+        st.error("This role has no link, so paste the advert text first.")
+        return
+    try:
+        with db.connect() as conn:
+            if advert.strip():
+                db.update_job(conn, rid, {"advert_text": advert.strip()})
+            names = [p.strip() for p in people.split(",") if p.strip()]
+            prep_run.request_prep(conn, rid, fmt, names)
+    except (cj.ClaudeWebError, ValueError) as exc:
+        st.error(str(exc))
+        return
+    st.rerun()
+
+
+def _send_drafts(question_ids: list[int]) -> None:
+    try:
+        with db.connect() as conn:
+            prep_run.draft_answers(conn, rid, question_ids)
+    except (cj.ClaudeWebError, ValueError) as exc:
+        st.error(str(exc))
+        return
+    st.rerun()
+
+
+if cj.enabled():
+    has_ai = any(q["source"] == "ai" for q in questions)
+    if running:
+        _progress()
+    else:
+        if failure:
+            st.error(f"The last request for questions failed: {failure}")
+        if has_ai:
+            with st.expander("🎤 Get more questions for this role"):
+                _ask_claude(True)
+        else:
+            with st.container(border=True):
+                _ask_claude(False)
 
 tab_q, tab_d, tab_n, tab_r, tab_x = st.tabs(
     ["Questions", "Claude drafts", "Notes", "Interviews", "Export"]
 )
 
 with tab_q:
-    with st.form("prep_add_question", clear_on_submit=True):
-        new_q = st.text_input("Add a question you expect")
-        if st.form_submit_button("Add question") and new_q.strip():
-            with db.connect() as conn:
-                added = prep.add_question(conn, rid, new_q)
-            _toast("Question added." if added else "That question is already on the list.")
-            st.rerun()
+    if CAN_CLAUDE and todo and not running:
+        if st.button(f"✍️ Write answers for {len(todo)} unanswered question(s)", key="prep_todo"):
+            _send_drafts([q["id"] for q in todo])
     if not questions:
-        st.caption("No questions yet. Add one above, or import the server's result.")
+        st.caption("No questions yet.")
     for q in questions:
         mark = {"Ready": "✅", "Drafted": "✏️"}.get(q["status"], "⬜")
-        with st.expander(f"{mark} {q['question']}"):
+        yours = "" if q["source"] == "ai" else "  ·  _yours_"
+        with st.expander(f"{mark} {q['question']}{yours}"):
             if q["why_asked"]:
                 st.markdown(f"**Why they ask:** {q['why_asked']}")
             if q["answer_outline"]:
                 st.markdown(f"**Outline:** {q['answer_outline']}")
             if q["evidence"]:
                 st.markdown(f"**Draw on:** {q['evidence']}")
+            if prep.has_placeholders(q["my_answer"]):
+                st.warning("Replace each [FILL IN: …] with the real detail, or cut that part.")
             with st.form(f"prep_q_{q['id']}"):
-                answer = st.text_area("My answer (my own words)", q["my_answer"] or "", height=160)
+                answer = st.text_area("Answer (edit it into your own words)",
+                                      q["my_answer"] or "", height=280)
                 status = st.selectbox(
                     "Status", prep.QUESTION_STATUSES,
                     index=prep.QUESTION_STATUSES.index(q["status"]),
@@ -173,31 +250,29 @@ with tab_q:
                     "server. Unknown details come back as [FILL IN] gaps, never invented."
                     if CAN_CLAUDE else "Needs the Claude server with the answer_draft profile.",
                 ):
-                    candidate, _src = cj.load_candidate()
-                    if candidate is None:
-                        st.error("No profile.json or uploaded CV to draw on.")
-                    else:
-                        try:
-                            with db.connect() as conn:
-                                prep.update_question(conn, q["id"], my_answer=answer)
-                                prep.set_question_stories(conn, q["id"], picked)
-                                with_bank, _n, _dropped = cj.with_story_bank(conn, candidate)
-                                payload = prep.answer_draft_payload(
-                                    conn, q["id"], with_bank, cj.role_input(full_role)
-                                )
-                                ai_id = cj.submit(conn, "answer_draft", payload, rid)
-                                prep.record_draft_job(conn, ai_id, q["id"])
-                                conn.commit()
-                        except (cj.ClaudeWebError, ValueError) as exc:
-                            st.error(str(exc))
-                        else:
-                            _toast("Draft requested. It appears in the Claude drafts tab.")
-                            st.rerun()
+                    with db.connect() as conn:
+                        prep.update_question(conn, q["id"], my_answer=answer)
+                        prep.set_question_stories(conn, q["id"], picked)
+                    _send_drafts([q["id"]])
                 if drop.form_submit_button("Delete question"):
                     with db.connect() as conn:
                         prep.delete_question(conn, q["id"])
                     _toast("Question deleted.")
                     st.rerun()
+    st.divider()
+    with st.form("prep_add_question", clear_on_submit=True):
+        new_q = st.text_input("Ask or add your own question")
+        a, b = st.columns(2)
+        ask = a.form_submit_button("✍️ Add and have Claude answer it", disabled=not CAN_CLAUDE)
+        add = b.form_submit_button("Add without an answer")
+    if (ask or add) and new_q.strip():
+        with db.connect() as conn:
+            added = prep.add_question(conn, rid, new_q)
+        if added and ask:
+            _send_drafts([added])
+        else:
+            _toast("Question added." if added else "That question is already on the list.")
+            st.rerun()
 
 with tab_d:
     if not cj.enabled():
@@ -220,7 +295,7 @@ with tab_d:
     if st.button("Refresh", key="prep_drafts_refresh"):
         st.rerun()
     if not drafts:
-        st.caption("No drafts yet. Use **Draft with Claude** on a question.")
+        st.caption("No drafts yet. A draft for a question you have already answered waits here.")
     for d in drafts:
         res = d["result"] or {}
         with st.expander(f"{d['question']}  ·  {d['status']}", expanded=d["status"] == "succeeded"):

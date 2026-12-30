@@ -15,7 +15,9 @@ import sqlite3
 
 import streamlit as st
 
+import ai_panel
 import claude_jobs as cj
+import config
 import db
 from normalize import canonical_link, clean, norm_date, parse_job_id, tc_key
 
@@ -92,13 +94,14 @@ def draft(item: dict | None) -> dict:
     fields = ("title", "company", "type", "rate", "location", "posted", "fit_notes")
     out = {f: cj.text(result.get(f)) for f in fields}
     out["posted"] = norm_date(out["posted"]) or ""
-    out["link"] = cj.text(((item or {}).get("input") or {}).get("link"))
+    sent = (item or {}).get("input") or {}
+    out["link"], out["advert_text"] = cj.text(sent.get("link")), cj.text(sent.get("advert_text"))
     return out
 
 
 def save(conn: sqlite3.Connection, values: dict) -> int:
     """Insert the checked form as a 'Found' role dated today."""
-    data = {f: clean(values.get(f)) for f in db.FIELDS}
+    data = {f: clean(values.get(f)) for f in (*db.FIELDS, "advert_text")}
     if not data["title"]:
         raise ValueError("Give the role a title.")
     data["link"] = canonical_link(data["link"])
@@ -149,17 +152,18 @@ def _grid_has_edits() -> bool:
 
 
 @st.fragment(run_every="3s")
-def _waiting(ai_id: int) -> None:
+def _waiting(ai_id: int, doing: str = "Claude is reading the advert…") -> None:
     try:
         with db.connect() as conn:
             cj.sync(conn)
             item = cj.get(conn, ai_id)
     except cj.ClaudeWebError as exc:
-        st.warning(f"Couldn't check on the advert: {exc}")
+        st.warning(f"Couldn't check on it: {exc}")
         return
     if item is None or item["status"] not in cj.ACTIVE:
+        st.cache_data.clear()
         st.rerun(scope="app")
-    st.info(f"⏳ Claude is reading the advert… {item['progress'] or ''}")
+    st.info(f"⏳ {doing} {item['progress'] or ''}")
 
 
 def _ask() -> None:
@@ -216,6 +220,13 @@ def _check(item: dict | None) -> None:
         values["fit_notes"] = st.text_area(
             "Fit notes", values["fit_notes"], key=f"{key}_fit", height=80
         )
+        if item is None:
+            values["advert_text"] = st.text_area(
+                "Advert text (optional)",
+                key=f"{key}_advert",
+                height=100,
+                help="Remembered, so Claude can use it for your CV, cover letter and interview.",
+            )
         anyway = st.checkbox("Save even if it looks like a duplicate", key=f"{key}_anyway")
         go = st.form_submit_button("💾 Save role", type="primary")
 
@@ -235,7 +246,7 @@ def _check(item: dict | None) -> None:
         if item:
             close(conn, item["id"], f"added as role {rid}")
     st.session_state["add_round"] = st.session_state.get("add_round", 0) + 1
-    st.session_state["add_flash"] = f"Added **{values['title']}** as role {rid}."
+    st.session_state["add_next"] = {"role": rid, "title": values["title"], "job": None}
     for k in ("add_ask_link", "add_ask_text"):
         st.session_state.pop(k, None)
     _finish()
@@ -253,9 +264,46 @@ def _discard_button(item: dict, label: str) -> None:
         st.rerun()
 
 
+def _whats_next() -> None:
+    """After saving: tailor a CV for the new role without hunting for the button."""
+    state = st.session_state.get("add_next")
+    if not state:
+        return
+    with db.connect() as conn:
+        role = conn.execute("SELECT * FROM jobs WHERE id = ?", (state["role"],)).fetchone()
+        job = cj.get(conn, state["job"]) if state["job"] else None
+    if role is None:
+        del st.session_state["add_next"]
+        return
+    with st.container(border=True):
+        st.success(f"Added **{state['title']}** as role {state['role']}.")
+        candidate, source = cj.load_candidate() if cj.enabled() else (None, "")
+        if job and job["status"] in cj.ACTIVE:
+            _waiting(job["id"], "Claude is tailoring your CV…")
+        elif job and job["status"] == "succeeded":
+            st.caption("Your CV is ready. Read it before you send it.")
+            ai_panel.file_download(job, config.CV_DIR, "next")
+        else:
+            if job:
+                st.error(f"The CV didn't work: {job['error'] or job['status']}")
+            if source == "cv":
+                ai_panel.profile_notice("next")
+            if candidate and st.button("📄 Tailor CV for this role", key="add_next_cv"):
+                payload = {"candidate": candidate, "role": cj.role_input(dict(role))}
+                try:
+                    with db.connect() as conn:
+                        state["job"] = cj.submit(conn, "cv_tailor", payload, state["role"])
+                except cj.ClaudeWebError as exc:
+                    st.error(str(exc))
+                    return
+                st.rerun()
+        if st.button("Done", key="add_next_done"):
+            del st.session_state["add_next"]
+            st.rerun()
+
+
 def render() -> None:
-    if st.session_state.get("add_flash"):
-        st.success(st.session_state.pop("add_flash"))
+    _whats_next()
     can_read = cj.enabled() and _server_can_read()
     with db.connect() as conn:
         item = pending(conn) if cj.enabled() else None

@@ -133,14 +133,6 @@ def test_import_rejects_unlinked_result(conn):
         prep.import_ai_prep(conn, ai_id)
 
 
-def test_ai_prep_results_lists_only_this_roles_succeeded_jobs(conn):
-    a, b = _role(conn), _role(conn, "Other")
-    good = _ai_job(conn, a)
-    _ai_job(conn, a, status="failed", result=None)
-    _ai_job(conn, b)
-    assert [r["id"] for r in prep.ai_prep_results(conn, a)] == [good]
-
-
 def test_prep_roles_puts_interview_stages_first_and_hides_archived(conn):
     found = _role(conn, "Found one", "Found")
     interview = _role(conn, "Interview one", "Interview")

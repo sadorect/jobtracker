@@ -176,7 +176,9 @@ def text(value: Any) -> str:
 
 
 def role_input(row: dict, advert_text: str = "") -> dict:
-    """A tracker row as the server's ``role`` object."""
+    """A tracker row as the server's ``role`` object. The advert remembered on the
+    row is used unless ``advert_text`` is given."""
+    advert_text = advert_text.strip() or text(row.get("advert_text"))
     role = {k: text(row.get(k)) for k in _ROLE_FIELDS}
     role["title"] = role["title"][:200] or "Untitled role"
     for key, limit in (
@@ -188,8 +190,8 @@ def role_input(row: dict, advert_text: str = "") -> dict:
         ("fit_notes", 1000),
     ):
         role[key] = role[key][:limit]
-    if advert_text.strip():
-        role["description"] = advert_text.strip()[:30_000]
+    if advert_text:
+        role["description"] = advert_text[:30_000]
     return role
 
 

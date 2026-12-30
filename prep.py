@@ -188,17 +188,6 @@ def delete_round(conn: sqlite3.Connection, round_id: int) -> None:
 
 # --- importing the server's interview_prep result ---------------------------
 
-def ai_prep_results(conn: sqlite3.Connection, role_id: int) -> list[dict]:
-    """Succeeded interview_prep jobs for this role, newest first (id, created_at)."""
-    rows = conn.execute(
-        """SELECT id, created_at FROM ai_jobs
-           WHERE role_id = ? AND profile = 'interview_prep' AND status = 'succeeded'
-             AND result IS NOT NULL ORDER BY id DESC""",
-        (role_id,),
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
 def import_ai_prep(conn: sqlite3.Connection, ai_id: int) -> dict[str, int]:
     """Copy a server ``interview_prep`` result into this role's editable prep rows.
 
