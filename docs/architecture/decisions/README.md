@@ -22,3 +22,4 @@ they were made. Start a new one from [ADR-template.md](ADR-template.md).
 | ADR-013 | [Interview prep as per-role data on its own page](ADR-013-interview-prep-as-per-role-data-on-its-own-page.md) | Accepted |
 | ADR-014 | [Add a role from an advert, checked before it is saved](ADR-014-add-a-role-from-an-advert.md) | Accepted |
 | ADR-015 | [One-click interview prep, and adverts remembered per role](ADR-015-one-click-interview-prep.md) | Accepted |
+| ADR-016 | [Deleting roles, files and results](ADR-016-deleting-roles-files-and-results.md) | Accepted |

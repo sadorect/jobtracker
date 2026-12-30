@@ -17,6 +17,7 @@ import config
 import cover_letter
 import cv_upload
 import db
+import delete_ui
 import prep_run
 
 _PREFS = "search_prefs.json"
@@ -488,7 +489,10 @@ def _results() -> None:
     }
     pick = st.selectbox("Open a result", list(labels), key="ai_open")
     with db.connect() as conn:
-        _detail(cj.get(conn, labels[pick]))
+        item = cj.get(conn, labels[pick])
+    _detail(item)
+    if item:
+        delete_ui.result_button(item)
 
 
 def _subject(item: dict) -> str:

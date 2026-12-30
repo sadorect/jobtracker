@@ -17,6 +17,7 @@ import ai_panel
 import config
 import cv_preview
 import db
+import delete_ui
 import followup_queue
 from normalize import parse_job_id
 
@@ -462,8 +463,8 @@ with st.sidebar:
     search = st.text_input("Search title / company / notes", "")
     st.divider()
     st.caption(
-        "Add roles with **Add a role**, edit cells inline, or select a "
-        "row and press ⌫ to delete. Click **Save changes** to persist."
+        "Add roles with **Add a role**, edit cells inline, and remove "
+        "them with **Delete a role**. Click **Save changes** to persist."
     )
 
 view = df.copy()
@@ -487,7 +488,9 @@ if search.strip():
     view = view[hay.str.contains(q, regex=False)]
 
 st.subheader(f"Roles ({len(view)})")
+delete_ui.flash()
 add_role.render()
+delete_ui.role_box()
 
 # --- Status breakdown ------------------------------------------------------ #
 with st.expander("📊 Status breakdown", expanded=False):
@@ -618,6 +621,8 @@ else:
                 f"`{_cv_path}` · content preview only — fonts, margins and page "
                 "breaks aren't shown; open the .docx to check it fits on two pages."
             )
+
+delete_ui.files_box()
 
 # --- Archive --------------------------------------------------------------- #
 st.divider()
