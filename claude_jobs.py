@@ -382,7 +382,10 @@ def apply(conn: sqlite3.Connection, ai_id: int, **options: Any) -> str:
         conn.commit()
         return _note(conn, ai_id, f"saved {path.name}")
     if profile == "cover_letter":
-        path = cover_letter.write_ai_cover_letter(role, result)
+        cand, _ = load_candidate()
+        path = cover_letter.write_ai_cover_letter(
+            role, result, author=text((cand or {}).get("name"))
+        )
         db.update_job(conn, role["id"], {"cover_letter": path.name})
         conn.commit()
         return _note(conn, ai_id, f"saved {path.name}")

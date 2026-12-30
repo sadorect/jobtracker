@@ -175,9 +175,9 @@ def test_tailored_cv_is_filed_and_settles_a_queued_role(env):
     assert cj.sync(conn) == []  # still queued
     server.finish("job_1", TAILORED)
     messages = cj.sync(conn)
-    assert messages == ["Tailored CV: saved Ada Example - Lead BA - Insurer (Claude).docx"]
+    assert messages == ["Tailored CV: saved Ada Example - Lead BA - Insurer.docx"]
     row = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (rid,)).fetchone())
-    assert row["status"] == "CV Drafted" and row["cv_version"].endswith("(Claude).docx")
+    assert row["status"] == "CV Drafted" and row["cv_version"].endswith("Insurer.docx")
     doc = Document(str(env["tmp"] / "cvs" / row["cv_version"]))
     texts = [p.text for p in doc.paragraphs]
     assert texts[0] == "Ada Example" and texts[1] == "Lead BA | Claims"
@@ -185,7 +185,7 @@ def test_tailored_cv_is_filed_and_settles_a_queued_role(env):
     assert not cj.has_active(conn)
     # A second sync / apply does nothing more.
     assert cj.sync(conn) == []
-    assert cj.apply(conn, ai_id) == "saved Ada Example - Lead BA - Insurer (Claude).docx"
+    assert cj.apply(conn, ai_id) == "saved Ada Example - Lead BA - Insurer.docx"
     assert len(list((env["tmp"] / "cvs").iterdir())) == 1
 
 
@@ -205,7 +205,7 @@ def test_cover_letter_is_filed_without_touching_status(env):
     cj.sync(conn)
     row = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (rid,)).fetchone())
     assert row["status"] == "Applied"
-    assert row["cover_letter"] == "Cover Letter - Insurer - Lead BA (Claude).docx"
+    assert row["cover_letter"] == "Cover Letter - Lead BA - Insurer.docx"
     texts = [p.text for p in Document(str(env["tmp"] / "letters" / row["cover_letter"])).paragraphs]
     assert "Dear Sam," in texts and "Two." in texts and texts[-1] == "Ada"
 

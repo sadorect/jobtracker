@@ -153,9 +153,9 @@ def test_same_title_at_two_companies_gets_two_cvs(tmp_path):
         for c in ("Acme / UK", "Beta", None)
     }
     assert paths == {
-        "Ada Example - PHP Dev - Acme  UK (Claude).docx",
-        "Ada Example - PHP Dev - Beta (Claude).docx",
-        "Ada Example - PHP Dev (Claude).docx",
+        "Ada Example - PHP Dev - Acme  UK.docx",
+        "Ada Example - PHP Dev - Beta.docx",
+        "Ada Example - PHP Dev.docx",
     }
 
 
@@ -166,3 +166,28 @@ def test_template_letter_only_without_claude(env, role, pages, monkeypatch):  # 
     monkeypatch.setattr(cj, "enabled", lambda: False)
     at = pages("app.py").run()
     assert not at.exception and template in [b.label for b in at.button]
+
+
+def test_nothing_internal_reaches_the_employer(tmp_path):
+    from docx import Document
+    from test_claude_jobs import TAILORED
+
+    import cover_letter
+    import cv_builder
+
+    job = {"title": "Dev", "company": "Acme", "fit_notes": "Gaps: no Kubernetes"}
+    letter = {"paragraphs": ["Hello."]}
+    made = [
+        cv_builder.generate_tailored_cv(job, TAILORED, PROFILE, tmp_path),
+        cover_letter.write_ai_cover_letter(job, letter, tmp_path, "Ada Example"),
+        cover_letter.generate_cover_letter(job, tmp_path),
+    ]
+    assert len(set(made)) == 3
+    for path in made:
+        doc = Document(path)
+        props = doc.core_properties
+        seen = [path.name, props.author, props.comments, props.title, props.last_modified_by]
+        seen += [p.text for p in doc.paragraphs]
+        for word in ("claude", "python-docx", "kubernetes"):
+            assert word not in " ".join(seen).lower(), path.name
+    assert Document(made[0]).core_properties.author == "Ada Example"

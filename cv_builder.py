@@ -19,6 +19,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 import config
+from doc_props import set_properties
 
 NAVY = RGBColor(0x0D, 0x2B, 0x55)
 TEAL = RGBColor(0x00, 0x70, 0x9E)
@@ -150,8 +151,8 @@ def generate_tailored_cv(role: dict, tailored: dict, profile: dict | None = None
                          out_dir=None) -> Path:
     """Render a CV whose content Claude tailored to ``role`` (the claude-web
     ``cv_tailor`` result). Name and contact come from the profile; everything
-    else from the tailored content. Saved alongside the rule-based drafts with a
-    ``(Claude)`` suffix so neither overwrites the other."""
+    else from the tailored content. Employers see the file name, so it holds only the
+    name, role and company."""
     profile = profile or {}
     out_dir = Path(out_dir) if out_dir else config.CV_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -160,7 +161,7 @@ def generate_tailored_cv(role: dict, tailored: dict, profile: dict | None = None
     # The company keeps two roles with the same title from sharing one file.
     company = (role.get("company") or "").strip()
     stem = " - ".join([name, _safe(title), *([_safe(company)] if company else [])])
-    path = out_dir / f"{stem} (Claude).docx"
+    path = out_dir / f"{stem}.docx"
     return write_cv(
         path, name=name, title_line=tailored.get("headline") or title,
         contact=profile.get("contact", ""), summary=tailored.get("summary", ""),
@@ -176,6 +177,7 @@ def write_cv(path: Path, *, name: str, title_line: str, contact: str, summary: s
              education: str) -> Path:
     """Lay out one CV (.docx) at ``path`` and return it."""
     doc = Document()
+    set_properties(doc, name, f"{name} - {title_line}")
     for section in doc.sections:
         section.top_margin = Cm(1.5)
         section.bottom_margin = Cm(1.5)

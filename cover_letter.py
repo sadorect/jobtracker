@@ -1,7 +1,8 @@
 """Generate a draft cover letter (.docx) for a tracked role.
 
 The app runs offline, so this produces a structured *draft* — pre-filled with the
-role's company, title and your fit notes, with bracketed placeholders to finish.
+role's company and title, with bracketed placeholders to finish. Fit notes stay out:
+they are private and often list your gaps.
 For a fully tailored letter, hand the role to Claude / the job-hunt skill, which
 has your profile.
 """
@@ -15,6 +16,7 @@ from pathlib import Path
 from docx import Document
 
 import config
+from doc_props import set_properties
 
 
 def _safe(name: str) -> str:
@@ -27,7 +29,7 @@ def cover_letter_path(job: dict, out_dir: Path | str | None = None) -> Path:
     out_dir = Path(out_dir) if out_dir else config.COVER_LETTER_DIR
     company = _safe(job.get("company") or "Company")
     title = _safe(job.get("title") or "Role")
-    return out_dir / f"Cover Letter - {company} - {title}.docx"
+    return out_dir / f"Cover Letter - {company} - {title} (draft).docx"
 
 
 def generate_cover_letter(job: dict, out_dir: Path | str | None = None) -> Path:
@@ -39,10 +41,10 @@ def generate_cover_letter(job: dict, out_dir: Path | str | None = None) -> Path:
     company = (job.get("company") or "the company").strip()
     title = (job.get("title") or "the role").strip()
     location = (job.get("location") or "").strip()
-    fit = (job.get("fit_notes") or "").strip()
     today = dt.date.today().strftime("%d %B %Y")
 
     doc = Document()
+    set_properties(doc, "", f"Cover letter - {title}")
     doc.add_paragraph(today)
     doc.add_paragraph("")
     doc.add_paragraph("Dear Hiring Manager,")
@@ -59,8 +61,6 @@ def generate_cover_letter(job: dict, out_dir: Path | str | None = None) -> Path:
         "In my career to date, [add two or three sentences on your most relevant "
         "experience, skills and achievements for this role]."
     )
-    if fit:
-        body += f" This role stood out to me in particular because {fit[0].lower()}{fit[1:]}."
     doc.add_paragraph(body)
 
     doc.add_paragraph(
@@ -75,18 +75,22 @@ def generate_cover_letter(job: dict, out_dir: Path | str | None = None) -> Path:
     return path
 
 
-def write_ai_cover_letter(job: dict, letter: dict, out_dir: Path | str | None = None) -> Path:
+def write_ai_cover_letter(
+    job: dict, letter: dict, out_dir: Path | str | None = None, author: str = ""
+) -> Path:
     """Save a cover letter Claude drafted (the claude-web ``cover_letter`` result).
 
-    Uses the same name as the template draft plus a ``(Claude)`` suffix, so a
-    template you have already edited is never overwritten.
+    Employers see the file name, so it holds only the name, role and company. The
+    template is the one marked ``(draft)``, so neither overwrites the other.
     """
     out_dir = Path(out_dir) if out_dir else config.COVER_LETTER_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
-    template = cover_letter_path(job, out_dir)
-    path = template.with_name(f"{template.stem} (Claude){template.suffix}")
+    title = _safe(job.get("title") or "Role")
+    parts = [author, "Cover Letter", title, job.get("company") or ""]
+    path = out_dir / f"{' - '.join(_safe(p) for p in parts if p.strip())}.docx"
 
     doc = Document()
+    set_properties(doc, author, f"Cover letter - {title}")
     doc.add_paragraph(dt.date.today().strftime("%d %B %Y"))
     if letter.get("subject"):
         doc.add_paragraph(f"Re: {letter['subject']}")
