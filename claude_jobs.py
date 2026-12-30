@@ -370,25 +370,9 @@ def apply(conn: sqlite3.Connection, ai_id: int, **options: Any) -> str:
 
     if profile in ("cv_tailor", "cover_letter", "job_fit_review") and role is None:
         return _note(conn, ai_id, "the role was deleted, so nothing was filed")
-    if profile == "cv_tailor":
-        cand, _ = load_candidate()
-        path = cv_builder.generate_tailored_cv(
-            role, result, cand if cand and "cv_text" not in cand else None
-        )
-        if (role.get("status") or "") in screening_queue.CV_QUEUE_STATUSES:
-            screening_queue.record_result(conn, role["id"], path.name)
-        else:
-            db.update_job(conn, role["id"], {"cv_version": path.name})
-        conn.commit()
-        return _note(conn, ai_id, f"saved {path.name}")
-    if profile == "cover_letter":
-        cand, _ = load_candidate()
-        path = cover_letter.write_ai_cover_letter(
-            role, result, author=text((cand or {}).get("name"))
-        )
-        db.update_job(conn, role["id"], {"cover_letter": path.name})
-        conn.commit()
-        return _note(conn, ai_id, f"saved {path.name}")
+    if profile in ("cv_tailor", "cover_letter"):
+        file = file_cv if profile == "cv_tailor" else file_letter
+        return _note(conn, ai_id, f"saved {file(conn, role, result).name}")
     if profile == "job_fit_review":
         score = f"{result.get('fit_score', '?')}/100 {result.get('recommendation', '')}"
         note = f"{score}: {result.get('fit_notes', '')}"
@@ -403,6 +387,29 @@ def apply(conn: sqlite3.Connection, ai_id: int, **options: Any) -> str:
         path = save_profile({k: v for k, v in result.items() if k != "warnings"})
         return _note(conn, ai_id, f"saved {path.name}")
     return _note(conn, ai_id, "nothing to file for this kind of job")
+
+
+def file_cv(conn: sqlite3.Connection, role: dict, content: dict) -> Path:
+    """Write ``content`` as the role's CV (.docx) and record it on the role."""
+    cand, _ = load_candidate()
+    path = cv_builder.generate_tailored_cv(
+        role, content, cand if cand and "cv_text" not in cand else None
+    )
+    if (role.get("status") or "") in screening_queue.CV_QUEUE_STATUSES:
+        screening_queue.record_result(conn, role["id"], path.name)
+    else:
+        db.update_job(conn, role["id"], {"cv_version": path.name})
+    conn.commit()
+    return path
+
+
+def file_letter(conn: sqlite3.Connection, role: dict, letter: dict) -> Path:
+    """Write ``letter`` as the role's cover letter (.docx) and record it on the role."""
+    cand, _ = load_candidate()
+    path = cover_letter.write_ai_cover_letter(role, letter, author=text((cand or {}).get("name")))
+    db.update_job(conn, role["id"], {"cover_letter": path.name})
+    conn.commit()
+    return path
 
 
 def add_search_results(conn: sqlite3.Connection, result: dict, links: set[str]) -> int:

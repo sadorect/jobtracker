@@ -58,3 +58,6 @@ UPLOAD_DIR = _path_env("JOBTRACKER_UPLOAD_DIR", PROJECT_ROOT / "uploads")
 # (ADR-012). Leave the key unset and the tracker stays fully local, as before.
 CLAUDE_WEB_URL = os.environ.get("CLAUDE_WEB_URL", "").strip().rstrip("/")
 CLAUDE_WEB_API_KEY = os.environ.get("CLAUDE_WEB_API_KEY", "").strip()
+
+# Public address of the MCP server, when it is deployed (ADR-017).
+MCP_URL = os.environ.get("JOBTRACKER_MCP_URL", "").strip().rstrip("/")

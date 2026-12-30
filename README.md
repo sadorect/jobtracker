@@ -92,6 +92,16 @@ CVs and letters are saved as `… (Claude).docx` next to the template drafts.
 Everything is a draft: nothing is sent or applied for. See
 [ADR-012](docs/architecture/decisions/ADR-012-optional-in-app-ai-via-a-claude-code-web-jobs-api.md).
 
+## Use it from a Claude chat (optional)
+
+`mcp_server.py` is an MCP server: Claude can list and update roles, read your CVs, save a CV
+or cover letter to a role, and work on interview prep. It has no delete tool.
+
+On your own computer: `pip install -r requirements-mcp.txt`, then
+`claude mcp add jobtracker -- python /path/to/mcp_server.py`.
+
+To serve it online, see [ADR-017](docs/architecture/decisions/ADR-017-mcp-server.md).
+
 ## Importing data
 
 **From a spreadsheet** — `migrate.py` imports the `.xlsx` layout this project grew

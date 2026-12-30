@@ -426,6 +426,9 @@ with st.sidebar:
     if st.button("🔄 Refresh data", width="stretch"):
         refresh()
         st.rerun()
+    if config.MCP_URL:
+        st.link_button("🔌 Connected apps", f"{config.MCP_URL}/connections", width="stretch",
+                       help="Use the tracker from a Claude chat, and disconnect it here")
     if st.button("⬇️ Import new roles", width="stretch",
                  help="Pull new roles from the external database set in JOBTRACKER_IMPORT_DB"):
         import import_jobs
