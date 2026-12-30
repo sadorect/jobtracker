@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from urllib.parse import parse_qs, urlsplit
 
 
 def clean(value) -> str | None:
@@ -53,11 +54,54 @@ def norm_status(value) -> str:
 
 
 def parse_job_id(link: str | None) -> str | None:
-    """Pull the numeric job-id out of a job URL (the stable dedupe key)."""
+    """Pull the job-id out of a job URL (the stable dedupe key).
+
+    Indeed ids are hex, in ``jk`` (advert page) or ``vjk`` (advert open beside the
+    search results). ``to.indeed.com`` short codes are not ids: the same job gets a
+    new one each time. LinkedIn puts the id in ``currentJobId`` or after a slug.
+    """
     if not link:
         return None
+    host, query = _split(link)
+    if _is_site(host, "indeed"):
+        for key in ("vjk", "jk"):
+            if re.fullmatch(r"[0-9a-f]{16}", query.get(key, "")):
+                return query[key]
+        return None
+    if _is_site(host, "linkedin"):
+        if query.get("currentJobId", "").isdigit():
+            return query["currentJobId"]
+        m = re.search(r"/jobs/view/(?:[^/?#]*-)?(\d{6,})", link)
+        return m.group(1) if m else None
     m = re.search(r"/(\d{6,})", link)
     return m.group(1) if m else None
+
+
+def _split(link: str) -> tuple[str, dict[str, str]]:
+    try:
+        parts = urlsplit(link.strip())
+        return (parts.hostname or "").lower(), {k: v[0] for k, v in parse_qs(parts.query).items()}
+    except ValueError:
+        return "", {}
+
+
+def _is_site(host: str, name: str) -> bool:
+    return re.search(rf"(^|\.){name}\.(com|co\.uk)$", host) is not None
+
+
+def canonical_link(link: str | None) -> str | None:
+    """Turn an Indeed or LinkedIn address copied from a search page into the
+    advert's own address. Anything else is returned trimmed and unchanged."""
+    link = clean(link)
+    job_id = parse_job_id(link)
+    if not job_id:
+        return link
+    host, _ = _split(link)
+    if _is_site(host, "indeed"):
+        return f"https://{host}/viewjob?jk={job_id}"
+    if _is_site(host, "linkedin"):
+        return f"https://www.linkedin.com/jobs/view/{job_id}"
+    return link
 
 
 def tc_key(title: str | None, company: str | None) -> str:

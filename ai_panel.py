@@ -475,6 +475,9 @@ def _subject(item: dict) -> str:
         return f"{inp['role'].get('title', '')} — {inp['role'].get('company') or '—'}"
     if inp.get("queries"):
         return "; ".join(inp["queries"][:2])
+    if item["profile"] == "advert_extract":
+        title = (item.get("result") or {}).get("title")
+        return title or inp.get("link") or (inp.get("advert_text") or "")[:60]
     return inp.get("filename") or ""
 
 
@@ -590,6 +593,10 @@ def _detail(item: dict | None) -> None:
             )
         elif kind == "job_search":
             _search_results(item, r)
+        elif kind == "advert_extract":
+            st.json(r)
+            if not item["applied_at"]:
+                st.caption("Check and save it in **Add a role**, above the table.")
         elif kind == "cv_extract":
             for w in r.get("warnings") or []:
                 st.warning(w)

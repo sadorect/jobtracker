@@ -44,6 +44,7 @@ LABELS = {
     "answer_draft": "Answer draft",
     "follow_up_email": "Follow-up email",
     "cv_extract": "Profile from CV",
+    "advert_extract": "Read advert",
 }
 # Results written back as soon as they arrive. The rest wait for a click:
 # a search adds rows you pick, a fit review overwrites fit notes, a profile
@@ -129,7 +130,8 @@ def load_candidate() -> tuple[dict | None, str]:
     try:
         prof = cv_builder.load_profile()
         prof = {k: v for k, v in prof.items() if not str(k).startswith("_")}
-        if prof:
+        # An unedited copy of profile.example.json says nothing about you.
+        if prof and prof.get("name") != "Your Name":
             return prof, "profile"
     except (FileNotFoundError, ValueError):
         pass

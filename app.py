@@ -12,11 +12,13 @@ from urllib.parse import quote
 import pandas as pd
 import streamlit as st
 
+import add_role
 import ai_panel
 import config
 import cv_preview
 import db
 import followup_queue
+from normalize import parse_job_id
 
 st.set_page_config(page_title="Job Application Tracker", page_icon="🎯", layout="wide")
 
@@ -66,9 +68,9 @@ def persist_changes(edited: pd.DataFrame, shown_ids: set[int]) -> dict[str, int]
                 continue  # ignore empty trailing rows
             data.setdefault("status", None)
             data["status"] = data["status"] or "Found"
-            data["source_job_id"] = _parse_job_id(data.get("link"))
-
             if rid is None or (isinstance(rid, float) and pd.isna(rid)):
+                data["source_job_id"] = parse_job_id(data["link"])
+                data["date_found"] = data["date_found"] or dt.date.today().isoformat()
                 db.insert_job(conn, data)
                 counts["added"] += 1
             else:
@@ -78,6 +80,9 @@ def persist_changes(edited: pd.DataFrame, shown_ids: set[int]) -> dict[str, int]
                 if orig is None:
                     continue
                 if any(_norm(orig.get(f)) != data.get(f) for f in db.FIELDS):
+                    # Keep an id that didn't come from the link unless the link changed.
+                    if _norm(orig.get("link")) != data["link"]:
+                        data["source_job_id"] = parse_job_id(data["link"])
                     db.update_job(conn, rid, data)
                     counts["updated"] += 1
 
@@ -87,15 +92,6 @@ def persist_changes(edited: pd.DataFrame, shown_ids: set[int]) -> dict[str, int]
             counts["deleted"] += 1
         conn.commit()
     return counts
-
-
-def _parse_job_id(link: str | None) -> str | None:
-    import re
-
-    if not link:
-        return None
-    m = re.search(r"/(\d{6,})", link)
-    return m.group(1) if m else None
 
 
 DRAFT_CV = "Draft CV"
@@ -466,7 +462,7 @@ with st.sidebar:
     search = st.text_input("Search title / company / notes", "")
     st.divider()
     st.caption(
-        "Edit cells inline, add a role in the blank bottom row, or select a "
+        "Add roles with **Add a role**, edit cells inline, or select a "
         "row and press ⌫ to delete. Click **Save changes** to persist."
     )
 
@@ -491,6 +487,7 @@ if search.strip():
     view = view[hay.str.contains(q, regex=False)]
 
 st.subheader(f"Roles ({len(view)})")
+add_role.render()
 
 # --- Status breakdown ------------------------------------------------------ #
 with st.expander("📊 Status breakdown", expanded=False):
