@@ -157,7 +157,10 @@ def generate_tailored_cv(role: dict, tailored: dict, profile: dict | None = None
     out_dir.mkdir(parents=True, exist_ok=True)
     title = (role.get("title") or "Role").strip()
     name = profile.get("name") or tailored.get("name") or "CV"
-    path = out_dir / f"{name} - {_safe(title)} (Claude).docx"
+    # The company keeps two roles with the same title from sharing one file.
+    company = (role.get("company") or "").strip()
+    stem = " - ".join([name, _safe(title), *([_safe(company)] if company else [])])
+    path = out_dir / f"{stem} (Claude).docx"
     return write_cv(
         path, name=name, title_line=tailored.get("headline") or title,
         contact=profile.get("contact", ""), summary=tailored.get("summary", ""),

@@ -139,3 +139,30 @@ def test_tailor_cv_right_after_adding(env, role, pages):  # noqa: F811
     assert not at.exception and any("CV is ready" in c.value for c in at.caption)
     _button(at, "Done").click().run()
     assert not any("Tailor CV for this" in b.label for b in at.button)
+
+
+def test_same_title_at_two_companies_gets_two_cvs(tmp_path):
+    from test_claude_jobs import TAILORED
+
+    import cv_builder
+
+    paths = {
+        cv_builder.generate_tailored_cv(
+            {"title": "PHP Dev", "company": c}, TAILORED, PROFILE, tmp_path
+        ).name
+        for c in ("Acme / UK", "Beta", None)
+    }
+    assert paths == {
+        "Ada Example - PHP Dev - Acme  UK (Claude).docx",
+        "Ada Example - PHP Dev - Beta (Claude).docx",
+        "Ada Example - PHP Dev (Claude).docx",
+    }
+
+
+def test_template_letter_only_without_claude(env, role, pages, monkeypatch):  # noqa: F811
+    template = "✍️ Generate cover letter"
+    at = pages("app.py").run()
+    assert not at.exception and template not in [b.label for b in at.button]
+    monkeypatch.setattr(cj, "enabled", lambda: False)
+    at = pages("app.py").run()
+    assert not at.exception and template in [b.label for b in at.button]

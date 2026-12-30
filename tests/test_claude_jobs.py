@@ -175,7 +175,7 @@ def test_tailored_cv_is_filed_and_settles_a_queued_role(env):
     assert cj.sync(conn) == []  # still queued
     server.finish("job_1", TAILORED)
     messages = cj.sync(conn)
-    assert messages == ["Tailored CV: saved Ada Example - Lead BA (Claude).docx"]
+    assert messages == ["Tailored CV: saved Ada Example - Lead BA - Insurer (Claude).docx"]
     row = dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (rid,)).fetchone())
     assert row["status"] == "CV Drafted" and row["cv_version"].endswith("(Claude).docx")
     doc = Document(str(env["tmp"] / "cvs" / row["cv_version"]))
@@ -185,7 +185,7 @@ def test_tailored_cv_is_filed_and_settles_a_queued_role(env):
     assert not cj.has_active(conn)
     # A second sync / apply does nothing more.
     assert cj.sync(conn) == []
-    assert cj.apply(conn, ai_id) == "saved Ada Example - Lead BA (Claude).docx"
+    assert cj.apply(conn, ai_id) == "saved Ada Example - Lead BA - Insurer (Claude).docx"
     assert len(list((env["tmp"] / "cvs").iterdir())) == 1
 
 
